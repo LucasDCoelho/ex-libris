@@ -12,7 +12,7 @@ import { one, upsertBooks, type BookRow } from "./db";
  *  - BrasilAPI (CBL): acha quase todo livro brasileiro pelo ISBN, mas às vezes vem sem autor/capa.
  */
 
-const TIMEOUT = 7000;
+const TIMEOUT = 9000; // a Open Library às vezes demora
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
@@ -275,7 +275,7 @@ export async function searchBooks(opts: { title?: string | null; author?: string
   const scored = unique.map((r) => ({
     r,
     t: ref ? titleScore(ref, r.title) : 0,
-    s: (ref ? titleScore(ref, r.title) * 2 : 0) + (r.language === lang ? 0.3 : 0) + (r.cover_url ? 0.15 : 0) + (r.isbn13 ? 0.1 : 0)
+    s: (ref ? titleScore(ref, r.title) * 2 : 0) + (r.language === lang ? 0.3 : 0) + (lang === "pt" && /^97(885|865)/.test(r.isbn13 ?? "") ? 0.25 : 0) + (r.cover_url ? 0.15 : 0) + (r.isbn13 ? 0.1 : 0)
        + (author && r.authors && titleScore(author, r.authors) > 0 ? 0.5 : 0),
   }));
   // Se algum resultado bate bem com o título, some com os que não têm nada a ver
