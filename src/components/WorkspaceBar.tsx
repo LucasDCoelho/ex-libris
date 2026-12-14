@@ -60,7 +60,7 @@ export function WorkspaceBar() {
             <div className="flex flex-wrap gap-2">
               <button className="btn-ghost py-2" onClick={() => setPwOpen(!pwOpen)}><KeyRound className="w-4 h-4" /> Trocar senha</button>
               {me.user.is_admin && <Link href="/admin" className="btn-ghost py-2" onClick={() => setOpen(false)}><ShieldCheck className="w-4 h-4" /> Administração</Link>}
-              <button className="btn-ghost text-danger py-2" onClick={logout}><LogOut className="w-4 h-4" /> Sair</button>
+              <button className="btn-ghost text-danger py-2" onClick={() => logout()}><LogOut className="w-4 h-4" /> Sair</button>
             </div>
             {pwOpen && <ChangePassword onDone={(m) => { setPwOpen(false); setOpen(false); setToast(m); }} />}
           </div>

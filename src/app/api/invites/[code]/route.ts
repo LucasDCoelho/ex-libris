@@ -8,7 +8,7 @@ export const GET = withAuth(async (req: Request, ctx: RouteContext<"/api/invites
   if (!inv) throw new HttpError(404, "Esse convite não existe mais ou expirou.");
   const user = await getUser(req);
   const already = user ? !!(await one("SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [inv.workspace_id, user.id])) : false;
-  return Response.json({ owner_name: inv.owner_name, ws_name: inv.ws_name, role: inv.role, role_label: ROLE_LABEL[inv.role as Role], logged_in: !!user, already });
+  return Response.json({ owner_name: inv.owner_name, ws_name: inv.ws_name, role: inv.role, role_label: ROLE_LABEL[inv.role as Role], logged_in: !!user, me_name: user?.name ?? null, already });
 });
 
 // Aceitar o convite (usuário já logado)
@@ -16,7 +16,7 @@ export const POST = withAuth(async (req: Request, ctx: RouteContext<"/api/invite
   const user = await requireUser(req);
   const inv = await findValidInvite((await ctx.params).code);
   if (!inv) throw new HttpError(404, "Esse convite não existe mais ou expirou.");
-  if (inv.owner_id === user.id) throw new HttpError(400, "Esse convite é da sua própria coleção.");
+  if (inv.owner_id === user.id) throw new HttpError(400, "Esse convite é da sua própria biblioteca.");
   const already = await one("SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [inv.workspace_id, user.id]);
   if (!already) {
     await tx([

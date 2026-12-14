@@ -41,7 +41,6 @@ function LoginPage() {
       </form>
       <p className="text-center text-sm text-mist">
         Não tem conta? <Link href="/cadastro" className="text-gold underline underline-offset-4">Criar conta</Link>
-        <br /><span className="text-xs">(precisa de um link de convite de alguém)</span>
       </p>
     </AuthShell>
   );

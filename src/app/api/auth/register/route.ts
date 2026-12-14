@@ -4,8 +4,9 @@ import { findValidInvite } from "@/lib/invites";
 import { ensureOwnWorkspace } from "@/lib/workspaces";
 
 /**
- * Cria conta. A primeira conta do sistema vira admin.
- * As demais precisam de um convite: a pessoa ganha a própria biblioteca e entra na de quem convidou.
+ * Cria conta. Qualquer pessoa pode criar a sua e ganha a própria biblioteca.
+ * A primeira conta do sistema vira admin. Com um convite (opcional), a pessoa também entra como
+ * ajudante/editor na biblioteca de quem convidou.
  */
 export const POST = withAuth(async (req: Request) => {
   const b = await req.json().catch(() => ({}));
@@ -18,8 +19,9 @@ export const POST = withAuth(async (req: Request) => {
 
   const { n: userCount } = (await one<{ n: number }>("SELECT COUNT(*)::int AS n FROM users"))!;
   const first = userCount === 0;
-  const invite = first ? null : await findValidInvite(String(b.invite ?? ""));
-  if (!first && !invite) throw new HttpError(403, "Pra criar conta você precisa de um link de convite válido.");
+  const code = String(b.invite ?? "").trim();
+  const invite = code ? await findValidInvite(code) : null;
+  if (code && !invite) throw new HttpError(400, "Esse convite não existe mais ou expirou. Peça um link novo, ou crie a conta sem convite.");
 
   const { id: userId } = (await one<{ id: number }>(
     "INSERT INTO users (email, name, password_hash, is_admin) VALUES ($1, $2, $3, $4) RETURNING id",
@@ -46,7 +48,7 @@ export const POST = withAuth(async (req: Request) => {
   return res;
 });
 
-/** A tela de cadastro pergunta se ainda não existe nenhuma conta (aí não precisa de convite). */
+/** A tela de cadastro pergunta se ainda não existe nenhuma conta (a primeira vira admin). */
 export const GET = withAuth(async () => {
   const { n } = (await one<{ n: number }>("SELECT COUNT(*)::int AS n FROM users"))!;
   const admin = await one<{ name: string }>("SELECT name FROM users WHERE is_admin ORDER BY id LIMIT 1");

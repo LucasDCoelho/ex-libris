@@ -49,7 +49,7 @@ export async function switchWorkspace(id: number) {
   window.location.href = "/";
 }
 
-export async function logout() {
+export async function logout(then = "/login") {
   await fetch("/api/auth/logout", { method: "POST" });
-  window.location.href = "/login";
+  window.location.href = then.startsWith("/") ? then : "/login";
 }
