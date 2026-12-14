@@ -99,7 +99,7 @@ function fromGoogle(v: GVolume): BookRow | null {
     isbn13, isbn10: isbn13 ? isbn13to10(isbn13) : null,
     title: i.title, subtitle: clean(i.subtitle), authors: i.authors?.join(", ") || null,
     publisher: clean(i.publisher), published: clean(i.publishedDate), pages: i.pageCount || null,
-    language: clean(i.language), categories: i.categories?.join(", ") || null,
+    language: clean(i.language)?.slice(0, 2).toLowerCase() ?? null, categories: i.categories?.join(", ") || null,
     description: clean(i.description)?.slice(0, 4000) ?? null,
     cover_url: thumb ? httpsUrl(thumb)!.replace("&edge=curl", "").replace(/zoom=\d/, "zoom=1") : null,
     source: "google",
