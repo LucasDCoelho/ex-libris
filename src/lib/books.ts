@@ -125,26 +125,52 @@ function fromOpenLibrary(d: OLData, isbn13: string): BookRow | null {
   };
 }
 
-type OLDoc = { key: string; title?: string; subtitle?: string; author_name?: string[]; isbn?: string[]; cover_i?: number; first_publish_year?: number; language?: string[]; publisher?: string[]; number_of_pages_median?: number };
+type OLEdition = { key?: string; title?: string; subtitle?: string; isbn?: string[]; language?: string[]; cover_i?: number; publisher?: string[]; publish_date?: string[] };
+type OLDoc = {
+  key: string; title?: string; subtitle?: string; author_name?: string[]; isbn?: string[]; cover_i?: number; first_publish_year?: number;
+  language?: string[]; publisher?: string[]; number_of_pages_median?: number; editions?: { docs?: OLEdition[] };
+};
 
-function fromOLDoc(d: OLDoc, preferLang: string | null): BookRow | null {
+/**
+ * A busca da Open Library devolve a "obra" (ex.: The Book Thief) e, junto, a edição que melhor combina
+ * com a busca e o idioma pedido (ex.: "A menina que roubava livros", Intrínseca). Usamos a edição sempre
+ * que ela parecer mais com o que a pessoa procurou — é ela que tem o ISBN e a capa certos.
+ */
+function fromOLDoc(d: OLDoc, query: string, preferLang: string | null): BookRow | null {
   if (!d.title) return null;
-  const isbns = (d.isbn ?? []).map((x) => normalizeIsbn(x)).filter(Boolean) as string[];
-  // Prefere uma edição brasileira (978-85 / 978-65) quando o livro está em português
+  const ed = d.editions?.docs?.[0];
+  const edLangs = (ed?.language ?? []).map((l) => LANG3[l] ?? l);
+  const useEdition = !!ed?.title && (
+    (preferLang != null && edLangs.includes(preferLang)) || titleScore(query, ed.title) >= titleScore(query, d.title)
+  );
+  const isbns = ((useEdition ? ed?.isbn : null) ?? d.isbn ?? []).map((x) => normalizeIsbn(x)).filter(Boolean) as string[];
   const br = isbns.find((x) => x.startsWith("97885") || x.startsWith("97865"));
-  const isbn13 = (preferLang === "pt" && br) || isbns[0] || null;
-  const langs = (d.language ?? []).map((l) => LANG3[l] ?? l);
+  const isbn13 = (useEdition ? isbns[0] : (preferLang === "pt" && br) || isbns[0]) || null;
+  const langs = useEdition && edLangs.length ? edLangs : (d.language ?? []).map((l) => LANG3[l] ?? l);
+  const cover = (useEdition ? ed?.cover_i : null) ?? d.cover_i;
+  const year = useEdition ? ed?.publish_date?.[0]?.match(/\d{4}/)?.[0] : null;
   return {
-    id: isbn13 ? `isbn:${isbn13}` : `ol:${d.key.replace(/^\/works\//, "")}`,
+    id: isbn13 ? `isbn:${isbn13}` : `ol:${(useEdition && ed?.key ? ed.key : d.key).replace(/^\/(works|books)\//, "")}`,
     isbn13, isbn10: isbn13 ? isbn13to10(isbn13) : null,
-    title: d.title, subtitle: clean(d.subtitle), authors: d.author_name?.slice(0, 4).join(", ") || null,
-    publisher: d.publisher?.[0] ?? null, published: d.first_publish_year ? String(d.first_publish_year) : null,
+    title: useEdition ? ed!.title! : d.title,
+    subtitle: clean(useEdition ? ed?.subtitle : d.subtitle),
+    authors: d.author_name?.slice(0, 4).join(", ") || null,
+    publisher: (useEdition ? ed?.publisher?.[0] : null) ?? d.publisher?.[0] ?? null,
+    published: year ?? (d.first_publish_year ? String(d.first_publish_year) : null),
     pages: d.number_of_pages_median || null,
     language: preferLang && langs.includes(preferLang) ? preferLang : langs.length === 1 ? langs[0] : null,
     categories: null, description: null,
-    cover_url: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : null,
+    cover_url: cover ? `https://covers.openlibrary.org/b/id/${cover}-L.jpg` : null,
     source: "openlibrary",
   };
+}
+
+/** Palpite de idioma do que foi digitado (o app é usado no Brasil: na dúvida, português). */
+function guessLang(text: string): string {
+  const f = ` ${fold(text)} `;
+  const en = (f.match(/ (the|of|and|in|to|a|an|for|with|my|your|is) /g) ?? []).length;
+  const pt = (f.match(/ (o|a|os|as|de|do|da|dos|das|e|que|um|uma|no|na|em|para|com) /g) ?? []).length + (/[ãõçáéíóúâêô]/i.test(text) ? 2 : 0);
+  return en > pt ? "en" : "pt";
 }
 
 // ---------------- BrasilAPI ----------------
@@ -215,20 +241,26 @@ export async function lookupIsbn(isbn13: string): Promise<BookRow | null> {
 export async function searchBooks(opts: { title?: string | null; author?: string | null; text?: string | null; lang?: string | null }): Promise<BookRow[]> {
   const title = clean(opts.title), author = clean(opts.author), text = clean(opts.text);
   if (!title && !author && !text) return [];
+  const ref = title ?? text ?? "";
+  const lang = clean(opts.lang) ?? guessLang([title, text].filter(Boolean).join(" "));
   const gq = text ?? [title && `intitle:${title}`, author && `inauthor:${author}`].filter(Boolean).join(" ");
-  const olq = new URLSearchParams({ limit: "10", fields: "key,title,subtitle,author_name,isbn,cover_i,first_publish_year,language,publisher,number_of_pages_median" });
+  const olq = new URLSearchParams({
+    limit: "10",
+    fields: "key,title,subtitle,author_name,isbn,cover_i,first_publish_year,language,publisher,number_of_pages_median,editions,editions.key,editions.title,editions.subtitle,editions.isbn,editions.language,editions.cover_i,editions.publisher,editions.publish_date",
+  });
   if (text) olq.set("q", text);
   if (title) olq.set("title", title);
   if (author) olq.set("author", author);
-  if (opts.lang === "pt") olq.set("lang", "por");
+  const LANG_OL: Record<string, string> = { pt: "por", en: "eng", es: "spa", fr: "fre", de: "ger", it: "ita", ja: "jpn" };
+  if (LANG_OL[lang]) olq.set("lang", LANG_OL[lang]);
 
   const [g, ol] = await Promise.all([
-    getJson<{ items?: GVolume[] }>(googleUrl(gq, 8) + (opts.lang ? `&langRestrict=${opts.lang}` : "")),
+    getJson<{ items?: GVolume[] }>(googleUrl(gq, 8) + (lang === "pt" ? "&langRestrict=pt" : "")),
     getJson<{ docs?: OLDoc[] }>(`https://openlibrary.org/search.json?${olq}`),
   ]);
   const rows = [
     ...(g?.items ?? []).map(fromGoogle),
-    ...(ol?.docs ?? []).map((d) => fromOLDoc(d, opts.lang ?? null)),
+    ...(ol?.docs ?? []).map((d) => fromOLDoc(d, ref, lang)),
   ].filter(Boolean) as BookRow[];
 
   // Sem repetidos (mesmo ISBN, ou mesmo título + autor)
@@ -239,10 +271,17 @@ export async function searchBooks(opts: { title?: string | null; author?: string
     seen.add(k);
     return true;
   });
-  // Mais parecidos com o título pedido primeiro; com capa antes de sem capa
-  const ref = title ?? text ?? "";
-  return unique
-    .map((r) => ({ r, s: (ref ? titleScore(ref, r.title) : 0) + (r.cover_url ? 0.15 : 0) + (r.isbn13 ? 0.1 : 0) }))
+  // Mais parecidos com o título pedido primeiro; no idioma pedido, com capa e ISBN antes
+  const scored = unique.map((r) => ({
+    r,
+    t: ref ? titleScore(ref, r.title) : 0,
+    s: (ref ? titleScore(ref, r.title) * 2 : 0) + (r.language === lang ? 0.3 : 0) + (r.cover_url ? 0.15 : 0) + (r.isbn13 ? 0.1 : 0)
+       + (author && r.authors && titleScore(author, r.authors) > 0 ? 0.5 : 0),
+  }));
+  // Se algum resultado bate bem com o título, some com os que não têm nada a ver
+  const good = scored.some((x) => x.t >= 0.5);
+  return scored
+    .filter((x) => !good || x.t >= 0.25)
     .sort((a, b) => b.s - a.s)
     .slice(0, 8)
     .map((x) => x.r);
